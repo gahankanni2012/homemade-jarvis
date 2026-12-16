@@ -174,11 +174,11 @@ function buildJarvisSystemInstruction(context?: ContextSnapshot, currentTime?: s
     '  * `save_memory`, `create_task`, `complete_task`, `save_note`: update persistent memory, tasks, and notes.',
     '  * `request_vision`: prompt camera or screen sharing when the user wants you to see their screen.',
     isNativeWindowsHost()
-      ? '  * `windows_os_action`: execute real Windows OS commands directly on this Windows PC (get active windows/apps, launch apps, open websites like YouTube/Gmail/URLs via open_url, lock PC, shut down PC, cancel shutdown, or media/volume controls).'
-      : '  * `windows_os_action`: execute real Windows OS commands (get active windows/apps, launch a Windows app, open websites like YouTube/URLs via open_url, lock PC, shut down PC, cancel shutdown, or media/volume controls) via the user’s local Windows Bridge if running.',
+      ? '  * `windows_os_action`: execute real Windows OS commands directly on this Windows PC: get_active_windows, launch_app, open_url (including YouTube/Google search queries), scroll_screen, mouse_click, press_hotkey, type_text, copy_to_clipboard, whatsapp_action (message/call/open), draft_email, lock_pc, shutdown_pc, cancel_shutdown, or media/volume controls.'
+      : '  * `windows_os_action`: execute real Windows OS commands (get_active_windows, launch_app, open_url, scroll_screen, mouse_click, press_hotkey, type_text, whatsapp_action, draft_email, lock_pc, shutdown_pc, cancel_shutdown, or media/volume controls) via the user’s local Windows Bridge if running.',
     '  * `standby_jarvis`: put JARVIS into standby.',
     isNativeWindowsHost()
-      ? '- Native Windows OS integration is ACTIVE on this PC—execute Windows commands immediately when asked.'
+      ? '- Native Windows OS integration is ACTIVE on this PC—execute Windows commands immediately when asked. Always report honestly what happened (e.g. if WhatsApp opened a chat ready for the user to click Call or Send, state that clearly).'
       : '- HONESTY: If `windows_os_action` reports `bridgeOffline: true`, never pretend the OS action succeeded—tell the user clearly that the Windows Bridge is not connected yet and invite them to click "Windows Bridge" in the top bar to run it on their PC.',
   ]
     .filter(Boolean)
@@ -508,11 +508,11 @@ async function executeLiveTool(
 
       case 'windows_os_action': {
         const osAction = String(args.action ?? '').trim();
-        const appName = String(args.appName ?? '').trim();
-        const url = String(args.url ?? '').trim();
+        const params: Record<string, unknown> = { ...args };
+        delete params.action;
         const res = isNativeWindowsHost()
-          ? await executeNativeWindowsAction(osAction, { appName, url })
-          : await callBridge(osAction, { appName, url });
+          ? await executeNativeWindowsAction(osAction, params)
+          : await callBridge(osAction, params);
         return { output: res, clientActions };
       }
 
@@ -647,22 +647,82 @@ const LIVE_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: 'windows_os_action',
     description:
-      'Execute a real Windows OS command (active windows tracking, launch app, open website/URL like YouTube, lock PC, shut down PC, cancel shutdown, or system media keys).',
+      'Execute a real Windows OS command: track active windows, launch apps, open websites/YouTube searches, scroll screen, click mouse, press hotkeys, type/copy text, open WhatsApp chat/call/draft, draft email, lock/shut down PC, or control volume/media.',
     parameters: {
       type: Type.OBJECT,
       properties: {
         action: {
           type: Type.STRING,
           description:
-            'One of: get_active_windows, launch_app, open_url, lock_pc, shutdown_pc, cancel_shutdown, media_play_pause, media_next, vol_up, vol_down, vol_mute.',
+            'One of: get_active_windows, launch_app, open_url, scroll_screen, mouse_click, press_hotkey, type_text, copy_to_clipboard, whatsapp_action, draft_email, lock_pc, shutdown_pc, cancel_shutdown, media_play_pause, media_next, vol_up, vol_down, vol_mute.',
         },
         appName: {
           type: Type.STRING,
-          description: 'App name or site shortcut when action is launch_app (e.g. notepad, chrome, code, calc, spotify, youtube).',
+          description: 'App name or site shortcut for launch_app (e.g. notepad, chrome, code, calc, spotify, whatsapp, youtube).',
         },
         url: {
           type: Type.STRING,
-          description: 'Website URL or site name to open in browser when action is open_url (e.g. https://www.youtube.com).',
+          description: 'Website URL or site shortcut (youtube, google, gmail, github) for open_url.',
+        },
+        query: {
+          type: Type.STRING,
+          description: 'Search query when opening YouTube or Google via open_url.',
+        },
+        direction: {
+          type: Type.STRING,
+          description: 'Scroll direction for scroll_screen: down, up, left, or right.',
+        },
+        amount: {
+          type: Type.NUMBER,
+          description: 'Scroll wheel steps (1-25, default 5; use 10-15 for "a lot") for scroll_screen.',
+        },
+        button: {
+          type: Type.STRING,
+          description: 'Mouse button for mouse_click: left, right, or double.',
+        },
+        keys: {
+          type: Type.STRING,
+          description: 'Hotkey combo for press_hotkey, e.g. ctrl+c, ctrl+v, ctrl+t, ctrl+w, alt+tab, win+d, enter, space, escape, f11.',
+        },
+        text: {
+          type: Type.STRING,
+          description: 'Text to type into active window (type_text) or copy to clipboard (copy_to_clipboard).',
+        },
+        pressEnter: {
+          type: Type.BOOLEAN,
+          description: 'Whether to press Enter after typing text in type_text.',
+        },
+        mode: {
+          type: Type.STRING,
+          description: 'For whatsapp_action: message, call, or open.',
+        },
+        contact: {
+          type: Type.STRING,
+          description: 'Contact name for whatsapp_action.',
+        },
+        phone: {
+          type: Type.STRING,
+          description: 'Optional phone number with country code (e.g. +15551234567) for whatsapp_action.',
+        },
+        message: {
+          type: Type.STRING,
+          description: 'Drafted message text for whatsapp_action.',
+        },
+        to: {
+          type: Type.STRING,
+          description: 'Recipient email address for draft_email.',
+        },
+        subject: {
+          type: Type.STRING,
+          description: 'Email subject for draft_email.',
+        },
+        body: {
+          type: Type.STRING,
+          description: 'Email body text for draft_email.',
+        },
+        openMailApp: {
+          type: Type.BOOLEAN,
+          description: 'Whether draft_email should open the default Windows mail app (default true).',
         },
       },
       required: ['action'],

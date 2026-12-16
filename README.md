@@ -20,8 +20,11 @@ When run locally on Windows, `server/windowsOs.ts` automatically executes Window
 
 ### Supported Voice Commands on Windows
 - *"What app am I using?"* / *"Track my open windows"*
-- *"Open VS Code"*, *"Open Chrome"*, *"Open Calculator"*, *"Open Spotify"*
+- *"Open VS Code"*, *"Open Chrome"*, *"Open YouTube"*, *"Search YouTube for..."*
+- *"Scroll down"*, *"Scroll up"*, *"Click"*, *"Press Alt+Tab"*, *"Type..."*
+- *"Message Alex on WhatsApp saying I'll be there in 10 minutes"*
+- *"Call Mom on WhatsApp"* (opens WhatsApp and selects the contact ready for you to start the call)
+- *"Draft an email to..."* (copies draft & opens your mail app)
 - *"Turn the volume up"*, *"Mute audio"*, *"Next track"*
-- *"Lock my PC"*
-- *"Shut down my computer"* / *"Cancel shutdown"*
+- *"Lock my PC"*, *"Shut down my computer"* / *"Cancel shutdown"*
 - *"Play cinematic music"* / *"Make me a YouTube thumbnail for..."*
