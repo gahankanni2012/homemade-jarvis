@@ -1,4 +1,6 @@
 import { execFile, spawn } from 'child_process';
+import fs from 'fs';
+import path from 'path';
 import { promisify } from 'util';
 
 const execFileAsync = promisify(execFile);
@@ -17,17 +19,64 @@ const APP_MAP: Record<string, string[]> = {
   wt: ['wt.exe'],
   taskmgr: ['taskmgr.exe'],
   'task manager': ['taskmgr.exe'],
-  edge: ['msedge.exe'],
-  msedge: ['msedge.exe'],
-  chrome: ['chrome.exe'],
-  'google chrome': ['chrome.exe'],
-  code: ['code.cmd', 'Code.exe'],
-  vscode: ['code.cmd', 'Code.exe'],
-  'vs code': ['code.cmd', 'Code.exe'],
-  spotify: ['Spotify.exe'],
+  edge: ['msedge.exe', 'msedge'],
+  msedge: ['msedge.exe', 'msedge'],
+  chrome: ['chrome.exe', 'chrome'],
+  'google chrome': ['chrome.exe', 'chrome'],
+  code: ['code.cmd', 'Code.exe', 'code'],
+  vscode: ['code.cmd', 'Code.exe', 'code'],
+  'vs code': ['code.cmd', 'Code.exe', 'code'],
+  spotify: ['Spotify.exe', 'spotify'],
   discord: ['Discord.exe'],
   settings: ['ms-settings:'],
 };
+
+function getKnownWindowsExePaths(key: string): string[] {
+  const pf = process.env['ProgramFiles'] || 'C:\\Program Files';
+  const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+  const localApp = process.env['LOCALAPPDATA'] || '';
+  const appData = process.env['APPDATA'] || '';
+
+  const map: Record<string, string[]> = {
+    chrome: [
+      path.join(pf, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      path.join(pf86, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      path.join(localApp, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    ],
+    'google chrome': [
+      path.join(pf, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      path.join(pf86, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      path.join(localApp, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    ],
+    edge: [
+      path.join(pf86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+      path.join(pf, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    ],
+    msedge: [
+      path.join(pf86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+      path.join(pf, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    ],
+    code: [
+      path.join(localApp, 'Programs', 'Microsoft VS Code', 'Code.exe'),
+      path.join(pf, 'Microsoft VS Code', 'Code.exe'),
+    ],
+    vscode: [
+      path.join(localApp, 'Programs', 'Microsoft VS Code', 'Code.exe'),
+      path.join(pf, 'Microsoft VS Code', 'Code.exe'),
+    ],
+    'vs code': [
+      path.join(localApp, 'Programs', 'Microsoft VS Code', 'Code.exe'),
+      path.join(pf, 'Microsoft VS Code', 'Code.exe'),
+    ],
+    spotify: [
+      path.join(appData, 'Spotify', 'Spotify.exe'),
+      path.join(localApp, 'Microsoft', 'WindowsApps', 'Spotify.exe'),
+    ],
+    discord: [path.join(localApp, 'Discord', 'Update.exe')],
+  };
+
+  return (map[key] || []).filter((p) => p && fs.existsSync(p));
+}
 
 const VK_MAP: Record<string, number> = {
   media_play_pause: 0xb3,
@@ -83,52 +132,105 @@ $open = Get-Process | Where-Object { $_.MainWindowTitle -ne '' } | Select-Object
   return await runPowerShellJson(psScript);
 }
 
+function trySpawnDetached(executable: string, args: string[] = []): Promise<boolean> {
+  return new Promise((resolve) => {
+    try {
+      const child = spawn(executable, args, {
+        detached: true,
+        stdio: 'ignore',
+        shell: false,
+        windowsHide: false,
+      });
+      let settled = false;
+      child.once('spawn', () => {
+        if (!settled) {
+          settled = true;
+          child.unref();
+          resolve(true);
+        }
+      });
+      child.once('error', () => {
+        if (!settled) {
+          settled = true;
+          resolve(false);
+        }
+      });
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+async function tryStartProcess(target: string): Promise<boolean> {
+  try {
+    await execFileAsync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `Start-Process -FilePath '${target.replace(/'/g, "''")}'`,
+      ],
+      { timeout: 4500, windowsHide: true }
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function launchAppNative(appName: string): Promise<Record<string, unknown>> {
   const key = appName.trim().toLowerCase();
   if (!key) {
     return { ok: false, error: 'No application name was provided.' };
   }
 
+  // 1) Check well-known full Windows installation paths first (e.g. Chrome, Edge, VS Code, Spotify)
+  const fullPaths = getKnownWindowsExePaths(key);
+  for (const exePath of fullPaths) {
+    const args =
+      key === 'discord' && exePath.toLowerCase().endsWith('update.exe')
+        ? ['--processStart', 'Discord.exe']
+        : [];
+    if (await trySpawnDetached(exePath, args)) {
+      return { ok: true, launched: path.basename(exePath) };
+    }
+  }
+
+  // 2) Try mapped candidates (URI schemes, PATH executables, and Windows App Paths via Start-Process)
   const candidates = APP_MAP[key];
   if (candidates) {
     for (const target of candidates) {
       if (target.startsWith('ms-')) {
-        await execFileAsync('cmd.exe', ['/c', 'start', '', target], { windowsHide: true });
+        if (await tryStartProcess(target)) {
+          return { ok: true, launched: target };
+        }
+        continue;
+      }
+      if (await trySpawnDetached(target)) {
         return { ok: true, launched: target };
       }
-      try {
-        const child = spawn(target, [], {
-          detached: true,
-          stdio: 'ignore',
-          shell: false,
-          windowsHide: false,
-        });
-        child.unref();
+      if (await tryStartProcess(target)) {
         return { ok: true, launched: target };
-      } catch {
-        // try next candidate or fallback to Start-Process
       }
     }
-    const primary = candidates[0];
-    await execFileAsync(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-Command', `Start-Process -FilePath '${primary.replace(/'/g, "''")}'`],
-      { timeout: 4000, windowsHide: true }
-    );
-    return { ok: true, launched: primary };
+    return { ok: false, error: `Could not find ${appName} installed on this Windows PC.` };
   }
 
-  if (!/^[a-z0-9_.-]{1,40}$/.test(key)) {
+  // 3) Safe generic executable lookup via Start-Process (handles Windows App Paths registry)
+  if (!/^[a-z0-9_ .-]{1,40}$/.test(key)) {
     return { ok: false, error: 'Unsupported application name format.' };
   }
 
   const exe = key.endsWith('.exe') ? key : `${key}.exe`;
-  await execFileAsync(
-    'powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-Command', `Start-Process -FilePath '${exe}'`],
-    { timeout: 4000, windowsHide: true }
-  );
-  return { ok: true, launched: exe };
+  if (await trySpawnDetached(exe)) {
+    return { ok: true, launched: exe };
+  }
+  if (await tryStartProcess(exe) || (await tryStartProcess(key))) {
+    return { ok: true, launched: key };
+  }
+
+  return { ok: false, error: `Application '${appName}' could not be launched on Windows.` };
 }
 
 async function pressMediaKeyNative(vkCode: number, action: string): Promise<Record<string, unknown>> {

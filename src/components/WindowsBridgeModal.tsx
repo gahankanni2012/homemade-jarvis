@@ -99,11 +99,11 @@ $open = Get-Process | Where-Object { $_.MainWindowTitle -ne '' } | Select-Object
     const candidates = APP_MAP[key];
     const target = candidates ? candidates[0] : /^[a-z0-9_.-]{1,40}$/.test(key) ? (key.endsWith('.exe') ? key : key + '.exe') : '';
     if (!target) return { ok: false, error: 'Unsupported app name.' };
-    if (target.startsWith('ms-')) {
-      await execFileAsync('cmd.exe', ['/c', 'start', '', target], { windowsHide: true });
-    } else {
-      spawn(target, [], { detached: true, stdio: 'ignore', shell: false }).unref();
-    }
+    await execFileAsync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', \`Start-Process -FilePath '\${target.replace(/'/g, "''")}'\`],
+      { timeout: 4500, windowsHide: true }
+    );
     return { ok: true, launched: target };
   }
   if (action === 'lock_pc') {
