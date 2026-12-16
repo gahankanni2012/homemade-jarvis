@@ -31,6 +31,26 @@ const APP_MAP: Record<string, string[]> = {
   settings: ['ms-settings:'],
 };
 
+const WEB_MAP: Record<string, string> = {
+  youtube: 'https://www.youtube.com',
+  yt: 'https://www.youtube.com',
+  google: 'https://www.google.com',
+  gmail: 'https://mail.google.com',
+  github: 'https://github.com',
+  netflix: 'https://www.netflix.com',
+  twitch: 'https://www.twitch.tv',
+  reddit: 'https://www.reddit.com',
+  instagram: 'https://www.instagram.com',
+  whatsapp: 'https://web.whatsapp.com',
+  x: 'https://x.com',
+  twitter: 'https://x.com',
+  maps: 'https://maps.google.com',
+  drive: 'https://drive.google.com',
+  docs: 'https://docs.google.com',
+  calendar: 'https://calendar.google.com',
+  aistudio: 'https://aistudio.google.com',
+};
+
 function getKnownWindowsExePaths(key: string): string[] {
   const pf = process.env['ProgramFiles'] || 'C:\\Program Files';
   const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
@@ -179,10 +199,35 @@ async function tryStartProcess(target: string): Promise<boolean> {
   }
 }
 
+async function openUrlNative(rawUrl: string): Promise<Record<string, unknown>> {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'No URL provided.' };
+  }
+  const mapped = WEB_MAP[trimmed.toLowerCase()];
+  let targetUrl = mapped || trimmed;
+  if (!/^https?:\/\//i.test(targetUrl)) {
+    if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/.*)?$/i.test(targetUrl)) {
+      targetUrl = `https://${targetUrl}`;
+    } else {
+      return { ok: false, error: `Unsupported URL: ${trimmed}` };
+    }
+  }
+  const ok = await tryStartProcess(targetUrl);
+  return ok
+    ? { ok: true, openedUrl: targetUrl }
+    : { ok: false, error: `Could not open ${targetUrl} in browser.` };
+}
+
 async function launchAppNative(appName: string): Promise<Record<string, unknown>> {
   const key = appName.trim().toLowerCase();
   if (!key) {
     return { ok: false, error: 'No application name was provided.' };
+  }
+
+  // 0) Check if user asked to open a website (e.g. YouTube, Gmail, GitHub, or URL)
+  if (WEB_MAP[key] || /^https?:\/\//i.test(key) || /^[a-z0-9-]+\.(com|org|net|io|dev|tv|ai)$/i.test(key)) {
+    return await openUrlNative(appName);
   }
 
   // 1) Check well-known full Windows installation paths first (e.g. Chrome, Edge, VS Code, Spotify)
@@ -226,7 +271,7 @@ async function launchAppNative(appName: string): Promise<Record<string, unknown>
   if (await trySpawnDetached(exe)) {
     return { ok: true, launched: exe };
   }
-  if (await tryStartProcess(exe) || (await tryStartProcess(key))) {
+  if ((await tryStartProcess(exe)) || (await tryStartProcess(key))) {
     return { ok: true, launched: key };
   }
 
@@ -264,6 +309,9 @@ export async function executeNativeWindowsAction(
 
       case 'launch_app':
         return await launchAppNative(String(params.appName ?? ''));
+
+      case 'open_url':
+        return await openUrlNative(String(params.url ?? params.appName ?? ''));
 
       case 'lock_pc':
         await execFileAsync('rundll32.exe', ['user32.dll,LockWorkStation'], { windowsHide: true });

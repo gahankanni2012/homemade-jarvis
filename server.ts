@@ -174,8 +174,8 @@ function buildJarvisSystemInstruction(context?: ContextSnapshot, currentTime?: s
     '  * `save_memory`, `create_task`, `complete_task`, `save_note`: update persistent memory, tasks, and notes.',
     '  * `request_vision`: prompt camera or screen sharing when the user wants you to see their screen.',
     isNativeWindowsHost()
-      ? '  * `windows_os_action`: execute real Windows OS commands directly on this Windows PC (get active windows/apps, launch apps, lock PC, shut down PC, cancel shutdown, or media/volume controls).'
-      : '  * `windows_os_action`: execute real Windows OS commands (get active windows/apps, launch a Windows app, lock PC, shut down PC, cancel shutdown, or media/volume controls) via the user’s local Windows Bridge if running.',
+      ? '  * `windows_os_action`: execute real Windows OS commands directly on this Windows PC (get active windows/apps, launch apps, open websites like YouTube/Gmail/URLs via open_url, lock PC, shut down PC, cancel shutdown, or media/volume controls).'
+      : '  * `windows_os_action`: execute real Windows OS commands (get active windows/apps, launch a Windows app, open websites like YouTube/URLs via open_url, lock PC, shut down PC, cancel shutdown, or media/volume controls) via the user’s local Windows Bridge if running.',
     '  * `standby_jarvis`: put JARVIS into standby.',
     isNativeWindowsHost()
       ? '- Native Windows OS integration is ACTIVE on this PC—execute Windows commands immediately when asked.'
@@ -509,9 +509,10 @@ async function executeLiveTool(
       case 'windows_os_action': {
         const osAction = String(args.action ?? '').trim();
         const appName = String(args.appName ?? '').trim();
+        const url = String(args.url ?? '').trim();
         const res = isNativeWindowsHost()
-          ? await executeNativeWindowsAction(osAction, { appName })
-          : await callBridge(osAction, { appName });
+          ? await executeNativeWindowsAction(osAction, { appName, url })
+          : await callBridge(osAction, { appName, url });
         return { output: res, clientActions };
       }
 
@@ -646,18 +647,22 @@ const LIVE_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: 'windows_os_action',
     description:
-      'Execute a real Windows OS command through the local Windows Bridge (active windows tracking, launch app, lock PC, shut down PC, cancel shutdown, or system media keys).',
+      'Execute a real Windows OS command (active windows tracking, launch app, open website/URL like YouTube, lock PC, shut down PC, cancel shutdown, or system media keys).',
     parameters: {
       type: Type.OBJECT,
       properties: {
         action: {
           type: Type.STRING,
           description:
-            'One of: get_active_windows, launch_app, lock_pc, shutdown_pc, cancel_shutdown, media_play_pause, media_next, vol_up, vol_down, vol_mute.',
+            'One of: get_active_windows, launch_app, open_url, lock_pc, shutdown_pc, cancel_shutdown, media_play_pause, media_next, vol_up, vol_down, vol_mute.',
         },
         appName: {
           type: Type.STRING,
-          description: 'App name to launch when action is launch_app (e.g. notepad, chrome, code, calc, spotify).',
+          description: 'App name or site shortcut when action is launch_app (e.g. notepad, chrome, code, calc, spotify, youtube).',
+        },
+        url: {
+          type: Type.STRING,
+          description: 'Website URL or site name to open in browser when action is open_url (e.g. https://www.youtube.com).',
         },
       },
       required: ['action'],
