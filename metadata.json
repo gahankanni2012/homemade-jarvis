@@ -1,0 +1,6 @@
+{
+  "name": "OpenJarvis",
+  "description": "Local-first inspired personal AI assistant powered by Gemini 4 Hydrogen and Gemini Live Voice, with persistent memory, tasks, notes, and live web grounding.",
+  "requestFramePermissions": ["microphone", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
