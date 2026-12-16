@@ -12,6 +12,7 @@ import {
   Type,
   type FunctionDeclaration,
 } from '@google/genai';
+import { executeNativeWindowsAction, isNativeWindowsHost } from './server/windowsOs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -172,9 +173,13 @@ function buildJarvisSystemInstruction(context?: ContextSnapshot, currentTime?: s
     '  * `search_web`: look up live facts, news, weather, or answers from Google.',
     '  * `save_memory`, `create_task`, `complete_task`, `save_note`: update persistent memory, tasks, and notes.',
     '  * `request_vision`: prompt camera or screen sharing when the user wants you to see their screen.',
-    '  * `windows_os_action`: execute real Windows OS commands (get active windows/apps, launch a Windows app, lock PC, shut down PC, cancel shutdown, or media/volume controls) via the user’s local Windows Bridge if running.',
+    isNativeWindowsHost()
+      ? '  * `windows_os_action`: execute real Windows OS commands directly on this Windows PC (get active windows/apps, launch apps, lock PC, shut down PC, cancel shutdown, or media/volume controls).'
+      : '  * `windows_os_action`: execute real Windows OS commands (get active windows/apps, launch a Windows app, lock PC, shut down PC, cancel shutdown, or media/volume controls) via the user’s local Windows Bridge if running.',
     '  * `standby_jarvis`: put JARVIS into standby.',
-    '- HONESTY: If `windows_os_action` reports `bridgeOffline: true`, never pretend the OS action succeeded—tell the user clearly that the Windows Bridge is not connected yet and invite them to click "Windows Bridge" in the top bar to run it on their PC.',
+    isNativeWindowsHost()
+      ? '- Native Windows OS integration is ACTIVE on this PC—execute Windows commands immediately when asked.'
+      : '- HONESTY: If `windows_os_action` reports `bridgeOffline: true`, never pretend the OS action succeeded—tell the user clearly that the Windows Bridge is not connected yet and invite them to click "Windows Bridge" in the top bar to run it on their PC.',
   ]
     .filter(Boolean)
     .join('\n');
@@ -504,7 +509,9 @@ async function executeLiveTool(
       case 'windows_os_action': {
         const osAction = String(args.action ?? '').trim();
         const appName = String(args.appName ?? '').trim();
-        const res = await callBridge(osAction, { appName });
+        const res = isNativeWindowsHost()
+          ? await executeNativeWindowsAction(osAction, { appName })
+          : await callBridge(osAction, { appName });
         return { output: res, clientActions };
       }
 
@@ -695,7 +702,20 @@ async function startServer() {
   app.use(express.json({ limit: '10mb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, hasApiKey: Boolean(getApiKey()) });
+    res.json({
+      ok: true,
+      hasApiKey: Boolean(getApiKey()),
+      nativeWindowsOs: isNativeWindowsHost(),
+    });
+  });
+
+  app.post('/api/windows/test', async (_req, res) => {
+    if (!isNativeWindowsHost()) {
+      res.status(400).json({ ok: false, nativeWindowsOs: false, error: 'Server is not running on Windows.' });
+      return;
+    }
+    const result = await executeNativeWindowsAction('get_active_windows', {});
+    res.json({ ...result, nativeWindowsOs: true });
   });
 
   app.get('/api/voices', async (_req, res) => {
@@ -805,7 +825,11 @@ async function startServer() {
             },
             callbacks: {
               onopen: () => {
-                safeSend({ type: 'connected', voice: voiceName });
+                safeSend({
+                  type: 'connected',
+                  voice: voiceName,
+                  nativeWindowsOs: isNativeWindowsHost(),
+                });
               },
               onmessage: async (message: LiveServerMessage) => {
                 try {

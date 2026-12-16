@@ -99,6 +99,7 @@ export default function App() {
   const [vaultTab, setVaultTab] = useState<'memories' | 'tasks' | 'notes'>('memories');
   const [bridgeModalOpen, setBridgeModalOpen] = useState(false);
   const [bridgeConnected, setBridgeConnected] = useState(false);
+  const [nativeWindowsOs, setNativeWindowsOs] = useState(false);
 
   const micMutedRef = useRef(false);
   micMutedRef.current = micMuted;
@@ -416,6 +417,9 @@ export default function App() {
           if (msg.type === 'connected') {
             setConnState('connected');
             setActiveVoiceLabel(msg.voice ? `British AI · ${msg.voice}` : 'British AI');
+            if (typeof msg.nativeWindowsOs === 'boolean') {
+              setNativeWindowsOs(msg.nativeWindowsOs);
+            }
           } else if (msg.type === 'audio' && msg.data && outputAudioCtxRef.current) {
             const ctx = outputAudioCtxRef.current;
             if (ctx.state === 'suspended') {
@@ -528,9 +532,17 @@ export default function App() {
     [pushCaption, selectedVoice, stopPlaybackQueue, teardownSession]
   );
 
-  // Auto-boot JARVIS immediately when opened and check Windows Bridge reachability
+  // Auto-boot JARVIS immediately when opened and check Windows OS / Bridge availability
   useEffect(() => {
     connectJarvis();
+    fetch('/api/health')
+      .then((res) => res.json())
+      .then((data) => {
+        if (typeof data?.nativeWindowsOs === 'boolean') {
+          setNativeWindowsOs(data.nativeWindowsOs);
+        }
+      })
+      .catch(() => {});
     fetch(`${BRIDGE_BASE_URL}/health`, { signal: AbortSignal.timeout(1200) })
       .then((res) => setBridgeConnected(res.ok))
       .catch(() => setBridgeConnected(false));
@@ -652,13 +664,23 @@ export default function App() {
             type="button"
             onClick={() => setBridgeModalOpen(true)}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border transition-colors whitespace-nowrap shrink-0 ${
-              bridgeConnected
+              nativeWindowsOs || bridgeConnected
                 ? 'text-emerald-200 bg-emerald-500/10 border-emerald-500/30 hover:border-emerald-400/60'
                 : 'text-slate-300 bg-[#091224] border-sky-500/20 hover:border-sky-400/50'
             }`}
           >
-            <Laptop className={`w-3.5 h-3.5 ${bridgeConnected ? 'text-emerald-400' : 'text-sky-400'}`} />
-            <span>{bridgeConnected ? 'Windows Bridge · On' : 'Windows Bridge'}</span>
+            <Laptop
+              className={`w-3.5 h-3.5 ${
+                nativeWindowsOs || bridgeConnected ? 'text-emerald-400' : 'text-sky-400'
+              }`}
+            />
+            <span>
+              {nativeWindowsOs
+                ? 'Windows OS · Active'
+                : bridgeConnected
+                ? 'Windows Bridge · On'
+                : 'Windows Bridge'}
+            </span>
           </button>
 
           <button
@@ -1081,10 +1103,11 @@ export default function App() {
         </div>
       )}
 
-      {/* Windows Companion Bridge Setup Modal */}
+      {/* Windows Companion Bridge / Native OS Modal */}
       <WindowsBridgeModal
         isOpen={bridgeModalOpen}
         onClose={() => setBridgeModalOpen(false)}
+        nativeWindowsOs={nativeWindowsOs}
         bridgeConnected={bridgeConnected}
         onBridgeStatusChange={setBridgeConnected}
       />
